@@ -176,6 +176,106 @@ the effective `max_ttl` is also set as a backstop in case Vault never revokes.
 Because generation is gated on `cloudflare/creds/<role>`, the standard Vault ACL
 system restricts which identities may use which roles.
 
+## R2 temporary S3 credentials
+
+The plugin can also issue **temporary R2 S3 credentials**
+(`access_key_id` / `secret_access_key` / `session_token`) via
+`cloudflare/r2-creds/<role>`, implementing [Cloudflare's temporary credentials](https://developers.cloudflare.com/r2/api/s3/temporary-credentials/)
+with Vault as the broker. A CI runner that needs to push objects to R2 (e.g.
+per-PR build artifacts) gets a credential that lives only as long as its Vault
+lease — the long-lived R2 parent never appears in the runner's environment.
+
+How it works when you read `cloudflare/r2-creds/<role>`:
+
+1. The plugin mints a **parent** Cloudflare API token scoped to the role's
+   single bucket (permission group derived from the role's `scope`), with a
+   Cloudflare-side expiry of `ttl + 5m`.
+2. It derives the parent's S3 pair locally (`access_key_id = token.id`,
+   `secret_access_key = sha256(token.value)`), then **locally HS256-signs the
+   temporary-credential JWT** (bucket, scope/actions, paths, `exp`) with the
+   parent secret — per Cloudflare's client-side signing spec.
+3. Only the **derived triple** is returned and leased for `ttl`. The parent
+   token value never leaves Vault.
+
+Security properties:
+
+- **Revocation cascades.** Cloudflare kills all temporary credentials derived
+  from a parent the moment it is revoked — so Vault lease expiry (which deletes
+  the parent token) also invalidates the S3 triple ahead of its JWT expiry.
+  The parent's own `expires_on` is the backstop if Vault never revokes.
+- **Not renewable.** The credential's expiry is baked into its signed JWT;
+  read again for a fresh one.
+- **Temp ≤ parent.** R2 enforces that a temporary credential cannot exceed its
+  parent's permissions; the parent is confined to one bucket.
+
+### R2 roles
+
+```text
+$ vault write cloudflare/r2-role/vvterm-ota \
+    bucket="vvterm-ota" \
+    scope="object-read-write" \
+    prefixes="pr-{{.pr}}/" \
+    ttl="15m"
+Success! Data written to: cloudflare/r2-role/vvterm-ota
+```
+
+| Field          | Default              | Purpose |
+| -------------- | -------------------- | ------- |
+| `bucket`       | *(required)*         | R2 bucket the credential is bound to. |
+| `account_id`   | config's account ID  | Account owning the bucket. |
+| `jurisdiction` | `default`            | Bucket jurisdiction; scopes the parent token's resource (`default`, `eu`, ...). |
+| `scope`        | `object-read-write`  | `object-read-only`, `object-read-write`, `admin-read-only`, or `admin-read-write`. |
+| `actions`      | —                    | Optional explicit S3 actions (e.g. `PutObject,DeleteObject`); must not exceed `scope`. |
+| `prefixes`     | —                    | Key prefixes the credential may access. Go templates, rendered per-read. |
+| `objects`      | —                    | Exact object keys, templated like `prefixes`. |
+| `ttl`          | `900` (15m)          | Credential lifetime; also the Vault lease. |
+| `max_ttl`      | config's `max_ttl`   | Cap for read-time `ttl` overrides. |
+
+The `scope` selects the parent token's permission group:
+
+| `scope`             | Parent permission group              |
+| ------------------- | ------------------------------------ |
+| `object-read-only`  | Workers R2 Storage Bucket Item Read  |
+| `object-read-write` | Workers R2 Storage Bucket Item Write |
+| `admin-read-only`   | Workers R2 Storage Read              |
+| `admin-read-write`  | Workers R2 Storage Write             |
+
+`prefixes`/`objects` are Go `text/template` strings rendered at read time
+against caller-supplied `params` — the operator pins the path shape, the caller
+fills in only the variable part. Parameter values must be path-safe
+(`[A-Za-z0-9._-]`, no slashes or `..`), so a caller can never escape the
+prefix shape the role defines. A missing parameter is an error, not an empty
+render.
+
+### Usage (CI)
+
+```text
+$ vault read cloudflare/r2-creds/vvterm-ota params=pr=154
+Key                 Value
+---                 -----
+lease_id            cloudflare/r2-creds/vvterm-ota/9f3c...
+lease_duration      15m
+lease_renewable     false
+access_key_id       f267e341f3dd4697bd3b9f71dd96247f
+bucket              vvterm-ota
+endpoint            https://<account-id>.r2.cloudflarestorage.com
+role                vvterm-ota
+secret_access_key   9b2e...
+session_token       and0LmV5Smti...
+```
+
+Feed the triple to any S3 client that supports session tokens:
+
+```sh
+export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_SESSION_TOKEN=...
+aws s3 cp artifact.tar.zst \
+  --endpoint-url https://<account-id>.r2.cloudflarestorage.com \
+  s3://vvterm-ota/pr-154/artifact.tar.zst
+```
+
+`ttl` may be overridden per read (`vault read cloudflare/r2-creds/vvterm-ota
+ttl=5m params=pr=154`), clamped to the role's `max_ttl`.
+
 ## Local Development
 
 ### Build the code

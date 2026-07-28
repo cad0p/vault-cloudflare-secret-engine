@@ -34,6 +34,13 @@ func secretToken(b *cloudflareBackend) *framework.Secret {
 // secretTokenRevoke deletes the Cloudflare token when its lease expires or is
 // explicitly revoked.
 func (b *cloudflareBackend) secretTokenRevoke(ctx context.Context, req *logical.Request, d *framework.FieldData) (*logical.Response, error) {
+	return b.revokeCloudflareToken(ctx, req)
+}
+
+// revokeCloudflareToken deletes the Cloudflare token recorded in the secret's
+// internal data. Shared by every secret type whose backing resource is a
+// minted API token (dynamic tokens and R2 parent tokens alike).
+func (b *cloudflareBackend) revokeCloudflareToken(ctx context.Context, req *logical.Request) (*logical.Response, error) {
 	tokenID, ok := req.Secret.InternalData["token_id"].(string)
 	if !ok || tokenID == "" {
 		return nil, errors.New("secret is missing token_id internal data")
