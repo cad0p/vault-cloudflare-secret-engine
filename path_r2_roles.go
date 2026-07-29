@@ -14,7 +14,13 @@ const defaultR2TTL = 15 * time.Minute
 
 // r2RoleEntry defines how temporary R2 S3 credentials are minted for a role:
 // the bucket they are bound to, the permitted operations (scope and/or
-// actions), optional prefix/object restrictions, and the credential TTL.
+// actions — see the r2JWTClaims doc for why these never coexist in the JWT),
+// optional prefix/object restrictions, and the credential TTL.
+//
+// `scope` always selects the parent API token's permission group. When the
+// role also pins `actions`, the JWT omits `scope` (live R2 rejects both
+// together) and carries `actions` instead, which narrows the parent's broad
+// capability to the listed S3 operations.
 //
 // Prefixes and objects are Go text/templates rendered at read time against
 // caller-supplied parameters (e.g. "pr-{{.pr}}/"), so operators pin the path
@@ -76,7 +82,7 @@ func pathR2Role(b *cloudflareBackend) []*framework.Path {
 				},
 				"actions": {
 					Type:        framework.TypeCommaStringSlice,
-					Description: `Optional explicit S3 actions (e.g. "PutObject,DeleteObject"). Narrower than scope; must not exceed it.`,
+					Description: `Optional explicit S3 actions (e.g. "PutObject,DeleteObject"). Must not exceed scope. When set, the session JWT carries actions and omits scope (live R2 rejects both together); scope still selects the parent token's permission group.`,
 				},
 				"prefixes": {
 					Type:        framework.TypeCommaStringSlice,

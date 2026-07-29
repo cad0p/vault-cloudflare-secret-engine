@@ -163,6 +163,16 @@ type r2JWTPaths struct {
 // r2JWTClaims is the JWT payload Cloudflare R2 expects for locally-signed
 // temporary credentials, per the R2 docs ("Generate locally / client-side
 // signing").
+//
+// Live-finding (cad0p/pcad.it-infra#154, comment 5120438076): live R2 rejects
+// any session JWT that carries both `scope` and `actions` together with
+// `InvalidArgument: X-Amz-Security-Token`, even though the docs' example
+// shows them combined ("you must provide at least one"). The two are
+// therefore mutually exclusive in R2 session-JWT validation: when `actions`
+// is set, `scope` MUST be omitted (the parent permission group still comes
+// from role.Scope at parent-mint time, so `actions` only narrows it). When
+// `actions` is empty, `scope` carries the preset operation set as before.
+// https://github.com/cad0p/pcad.it-infra/issues/154#issuecomment-5120438076
 type r2JWTClaims struct {
 	Bucket   string      `json:"bucket"`
 	Scope    string      `json:"scope,omitempty"`
