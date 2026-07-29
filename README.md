@@ -192,8 +192,11 @@ How it works when you read `cloudflare/r2-creds/<role>`:
    Cloudflare-side expiry of `ttl + 5m`.
 2. It derives the parent's S3 pair locally (`access_key_id = token.id`,
    `secret_access_key = sha256(token.value)`), then **locally HS256-signs the
-   temporary-credential JWT** (bucket, scope/actions, paths, `exp`) with the
-   parent secret — per Cloudflare's client-side signing spec.
+   temporary-credential JWT** (bucket, `scope` *or* `actions`, paths, `exp`)
+   with the parent secret — per Cloudflare's client-side signing spec. Live
+   R2 rejects a session JWT carrying both `scope` and `actions`, so when the
+   role sets `actions` the JWT carries `actions` and omits `scope`; `scope`
+   still selects the parent token's permission group in step 1.
 3. Only the **derived triple** is returned and leased for `ttl`. The parent
    token value never leaves Vault.
 
@@ -225,7 +228,7 @@ Success! Data written to: cloudflare/r2-role/vvterm-ota
 | `account_id`   | config's account ID  | Account owning the bucket. |
 | `jurisdiction` | `default`            | Bucket jurisdiction; scopes the parent token's resource (`default`, `eu`, ...). |
 | `scope`        | `object-read-write`  | `object-read-only`, `object-read-write`, `admin-read-only`, or `admin-read-write`. |
-| `actions`      | —                    | Optional explicit S3 actions (e.g. `PutObject,DeleteObject`); must not exceed `scope`. |
+| `actions`      | —                    | Optional explicit S3 actions (e.g. `PutObject,DeleteObject`); must not exceed `scope`. When set, the session JWT carries `actions` and omits `scope` (live R2 rejects both together); `scope` still picks the parent token's permission group. |
 | `prefixes`     | —                    | Key prefixes the credential may access. Go templates, rendered per-read. |
 | `objects`      | —                    | Exact object keys, templated like `prefixes`. |
 | `ttl`          | `900` (15m)          | Credential lifetime; also the Vault lease. |

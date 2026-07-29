@@ -229,3 +229,46 @@ func TestSignR2TempJWT_OmitsEmptyOptionalClaims(t *testing.T) {
 		t.Errorf("paths must be omitted when unrestricted: %v", got["paths"])
 	}
 }
+
+// TestSignR2TempJWT_ScopeAndActionsAreMutuallyExclusive locks the live-R2
+// finding that a session JWT must not carry both scope and actions: the
+// caller is responsible for leaving Scope empty when Actions is set (see
+// pathR2CredsRead), but this test pins the expected wire shape for each
+// branch so a regression in the claims struct or signing is caught here.
+// Refs cad0p/pcad.it-infra#154 comment 5120438076.
+func TestSignR2TempJWT_ScopeAndActionsAreMutuallyExclusive(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+
+	// Actions branch: scope left empty → JWT carries actions, no scope.
+	jwt, err := signR2TempJWT("acct", "default", "keyid", "secret", r2JWTClaims{
+		Bucket:  "b",
+		Actions: []string{"PutObject", "DeleteObject"},
+	}, now, time.Minute)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	got := verifyJWT(t, jwt, "secret")
+	if _, present := got["scope"]; present {
+		t.Errorf("scope must be omitted when actions are set: %v", got["scope"])
+	}
+	actions, ok := got["actions"].([]interface{})
+	if !ok || len(actions) != 2 || actions[0] != "PutObject" || actions[1] != "DeleteObject" {
+		t.Errorf("actions claim: %v", got["actions"])
+	}
+
+	// Scope branch: no actions → JWT carries scope, no actions.
+	jwt2, err := signR2TempJWT("acct", "default", "keyid", "secret", r2JWTClaims{
+		Bucket: "b",
+		Scope:  r2ScopeObjectReadWrite,
+	}, now, time.Minute)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	got2 := verifyJWT(t, jwt2, "secret")
+	if got2["scope"] != r2ScopeObjectReadWrite {
+		t.Errorf("scope claim: %v", got2["scope"])
+	}
+	if _, present := got2["actions"]; present {
+		t.Errorf("actions must be omitted when scope is set: %v", got2["actions"])
+	}
+}

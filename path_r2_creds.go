@@ -143,10 +143,18 @@ func (b *cloudflareBackend) pathR2CredsRead(ctx context.Context, req *logical.Re
 	// never leaves Vault.
 	parentAccessKeyID, parentSecret := r2ParentS3(token.ID, token.Value)
 
+	// Live R2 rejects any session JWT carrying both `scope` and `actions`
+	// (InvalidArgument: X-Amz-Security-Token), even though the docs show them
+	// combined. When the role pins explicit actions, omit `scope` from the JWT
+	// entirely; `role.Scope` still drives the parent permission-group selection
+	// above, so the parent grants the broad capability and `actions` narrows it.
+	// See https://github.com/cad0p/pcad.it-infra/issues/154#issuecomment-5120438076
 	claims := r2JWTClaims{
 		Bucket:  role.Bucket,
-		Scope:   role.Scope,
 		Actions: role.Actions,
+	}
+	if len(role.Actions) == 0 {
+		claims.Scope = role.Scope
 	}
 	if len(prefixes) > 0 || len(objects) > 0 {
 		claims.Paths = &r2JWTPaths{PrefixPaths: prefixes, ObjectPaths: objects}

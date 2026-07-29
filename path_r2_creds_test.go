@@ -217,6 +217,10 @@ func TestR2Creds_FullFlow(t *testing.T) {
 	if claims["scope"] != "object-read-write" {
 		t.Errorf("scope claim: %v", claims["scope"])
 	}
+	// No actions on this role, so the JWT must carry scope (and omit actions).
+	if _, present := claims["actions"]; present {
+		t.Errorf("actions must be omitted when the role sets none: %v", claims["actions"])
+	}
 	if claims["iss"] != testMintedID {
 		t.Errorf("iss claim: %v", claims["iss"])
 	}
@@ -348,6 +352,12 @@ func TestR2Creds_AdminScopeAndActions(t *testing.T) {
 	claims := verifyJWT(t, jwt, hex.EncodeToString(parentSecretSum[:]))
 	if claims["aud"] != testAccountID+".eu.r2.cloudflarestorage.com" {
 		t.Errorf("aud claim must be the eu endpoint host: %v", claims["aud"])
+	}
+	// When actions are set, live R2 rejects a JWT that also carries scope, so
+	// scope MUST be omitted (the parent permission group still comes from
+	// role.Scope — verified above via the parent token resource).
+	if _, present := claims["scope"]; present {
+		t.Errorf("scope must be omitted when actions are set: %v", claims["scope"])
 	}
 	actions := claims["actions"].([]interface{})
 	if len(actions) != 2 || actions[0] != "PutObject" || actions[1] != "DeleteObject" {
