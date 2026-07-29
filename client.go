@@ -11,8 +11,9 @@ import (
 	"time"
 )
 
-// cloudflareAPIBase is the root of the Cloudflare v4 REST API.
-const cloudflareAPIBase = "https://api.cloudflare.com/client/v4"
+// cloudflareAPIBase is the root of the Cloudflare v4 REST API. It is a var so
+// tests can point the client at a mock server.
+var cloudflareAPIBase = "https://api.cloudflare.com/client/v4"
 
 // Token contexts. Cloudflare mints either account-owned tokens (tied to a
 // service, created under /accounts/{id}/tokens) or user-owned tokens (tied to

@@ -32,13 +32,16 @@ func newBackend() *cloudflareBackend {
 		BackendType: logical.TypeLogical,
 		Paths: framework.PathAppend(
 			pathRole(b),
+			pathR2Role(b),
 			[]*framework.Path{
 				pathConfig(b),
 				pathCreds(b),
+				pathR2Creds(b),
 			},
 		),
 		Secrets: []*framework.Secret{
 			secretToken(b),
+			secretR2Creds(b),
 		},
 		PathsSpecial: &logical.Paths{
 			SealWrapStorage: []string{configStoragePath},
@@ -69,7 +72,9 @@ func (b *cloudflareBackend) clientForTokenType(ctx context.Context, s logical.St
 
 const backendHelp = `
 The Cloudflare secrets engine generates dynamic, short-lived Cloudflare API
-tokens. Configure it with a parent account ID and API token, then read from the
-generate endpoint to mint scoped tokens. Each generated token is leased by Vault
-and revoked (deleted from Cloudflare) when its lease expires.
+tokens and temporary R2 S3 credentials. Configure it with a parent account ID
+and API token, then read from the creds endpoint to mint scoped tokens, or
+from the r2-creds endpoint to mint a temporary S3 credential triple derived
+from a short-lived bucket-scoped parent token. Each generated token is leased
+by Vault and revoked (deleted from Cloudflare) when its lease expires.
 `
