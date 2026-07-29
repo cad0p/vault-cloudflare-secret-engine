@@ -90,10 +90,16 @@ func r2BucketResource(accountID, jurisdiction, bucket string) json.RawMessage {
 		`{"com.cloudflare.edge.r2.bucket.%s_%s_%s":"*"}`, accountID, jurisdiction, bucket))
 }
 
-// r2Endpoint returns the S3 endpoint host for an account. Temporary
-// credentials are audience-bound to this host.
-func r2EndpointHost(accountID string) string {
-	return accountID + ".r2.cloudflarestorage.com"
+// r2EndpointHost returns the S3 endpoint host for an account. Temporary
+// credentials are audience-bound to this host, and jurisdiction-bound
+// buckets (e.g. eu) are ONLY served on their jurisdiction-specific host
+// (https://developers.cloudflare.com/r2/api/tokens/) — so aud and the
+// returned endpoint must both carry the jurisdiction infix.
+func r2EndpointHost(accountID, jurisdiction string) string {
+	if jurisdiction == "" || jurisdiction == "default" {
+		return accountID + ".r2.cloudflarestorage.com"
+	}
+	return accountID + "." + jurisdiction + ".r2.cloudflarestorage.com"
 }
 
 // Validation patterns for role fields and read-time template parameters.
@@ -181,10 +187,10 @@ func r2ParentS3(tokenID, tokenValue string) (accessKeyID, secretAccessKey string
 // parent secret access key. R2 validates this signature and the registered
 // claims (iss = parent access key ID, sub = account ID, aud = endpoint host)
 // on every S3 request that presents the derived session token.
-func signR2TempJWT(accountID, parentAccessKeyID, parentSecret string, claims r2JWTClaims, now time.Time, ttl time.Duration) (string, error) {
+func signR2TempJWT(accountID, jurisdiction, parentAccessKeyID, parentSecret string, claims r2JWTClaims, now time.Time, ttl time.Duration) (string, error) {
 	claims.Issuer = parentAccessKeyID
 	claims.Subject = accountID
-	claims.Audience = r2EndpointHost(accountID)
+	claims.Audience = r2EndpointHost(accountID, jurisdiction)
 	claims.IssuedAt = now.Unix()
 	claims.Expiry = now.Add(ttl).Unix()
 

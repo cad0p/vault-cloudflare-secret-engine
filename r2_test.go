@@ -161,7 +161,7 @@ func TestSignAndDerive_EndToEnd(t *testing.T) {
 		Paths:  &r2JWTPaths{PrefixPaths: []string{"pr-154/"}, ObjectPaths: []string{}},
 	}
 
-	jwt, err := signR2TempJWT(accountID, parentAccessKeyID, parentSecret, claims, now, ttl)
+	jwt, err := signR2TempJWT(accountID, "default", parentAccessKeyID, parentSecret, claims, now, ttl)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
@@ -214,7 +214,7 @@ func TestSignAndDerive_EndToEnd(t *testing.T) {
 }
 
 func TestSignR2TempJWT_OmitsEmptyOptionalClaims(t *testing.T) {
-	jwt, err := signR2TempJWT("acct", "keyid", "secret", r2JWTClaims{
+	jwt, err := signR2TempJWT("acct", "default", "keyid", "secret", r2JWTClaims{
 		Bucket: "b",
 		Scope:  r2ScopeObjectReadOnly,
 	}, time.Unix(1_800_000_000, 0), time.Minute)

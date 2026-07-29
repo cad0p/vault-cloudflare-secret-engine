@@ -336,9 +336,19 @@ func TestR2Creds_AdminScopeAndActions(t *testing.T) {
 		t.Errorf("parent resources: %v", resources)
 	}
 
+	// Jurisdiction-bound buckets are only served on their jurisdiction host,
+	// and temp credentials are audience-bound to that host — both the returned
+	// endpoint and the JWT aud must carry the infix.
+	if got := resp.Data["endpoint"].(string); got != "https://"+testAccountID+".eu.r2.cloudflarestorage.com" {
+		t.Errorf("endpoint: %v", got)
+	}
+
 	jwt := decodeSessionJWT(t, resp.Data["session_token"].(string))
 	parentSecretSum := sha256.Sum256([]byte(testMintedValue))
 	claims := verifyJWT(t, jwt, hex.EncodeToString(parentSecretSum[:]))
+	if claims["aud"] != testAccountID+".eu.r2.cloudflarestorage.com" {
+		t.Errorf("aud claim must be the eu endpoint host: %v", claims["aud"])
+	}
 	actions := claims["actions"].([]interface{})
 	if len(actions) != 2 || actions[0] != "PutObject" || actions[1] != "DeleteObject" {
 		t.Errorf("actions claim: %v", actions)
