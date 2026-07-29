@@ -152,7 +152,7 @@ func (b *cloudflareBackend) pathR2CredsRead(ctx context.Context, req *logical.Re
 		claims.Paths = &r2JWTPaths{PrefixPaths: prefixes, ObjectPaths: objects}
 	}
 
-	jwt, err := signR2TempJWT(accountID, parentAccessKeyID, parentSecret, claims, time.Now(), ttl)
+	jwt, err := signR2TempJWT(accountID, role.Jurisdiction, parentAccessKeyID, parentSecret, claims, time.Now(), ttl)
 	if err != nil {
 		return nil, fmt.Errorf("error signing r2 temporary credential: %w", err)
 	}
@@ -163,7 +163,7 @@ func (b *cloudflareBackend) pathR2CredsRead(ctx context.Context, req *logical.Re
 			"access_key_id":     accessKeyID,
 			"secret_access_key": secretAccessKey,
 			"session_token":     sessionToken,
-			"endpoint":          "https://" + r2EndpointHost(accountID),
+			"endpoint":          "https://" + r2EndpointHost(accountID, role.Jurisdiction),
 			"bucket":            role.Bucket,
 			"role":              roleName,
 		},
